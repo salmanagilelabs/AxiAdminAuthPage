@@ -116,8 +116,8 @@
 
   // Domain-specific API calls
   const api = {
-    emailCheck: (emailid) =>
-      _armSql("AXIEMailCheck", { emailid }, SECRETS.emailCheck),
+    emailCheck: (emailid) => _armSql("AXIEMailCheck", { emailid }, SECRETS.emailCheck),
+
     accountCheck: (axiaccid) =>
       _armSql("AXIAccountCheck", { axiaccid }, SECRETS.accountCheck),
     accountDetails: (axiaccid) =>
@@ -167,13 +167,17 @@
     },
   };
 
+
+  // Export Api Globally 
+  window.api = api; 
+
   /* ═══════════════════════════════════════════════════════════
      3. STORAGE HELPERS  (localStorage)
   ═══════════════════════════════════════════════════════════ */
   function _store(key, val) {
     try {
       localStorage.setItem(key, JSON.stringify(val));
-    } catch {}
+    } catch { }
   }
   function _load(key, fallback) {
     try {
@@ -294,6 +298,8 @@
     },
   };
 
+  window.ui = ui; 
+
   /* ═══════════════════════════════════════════════════════════
      6. SUCCESS & WAIT
   ═══════════════════════════════════════════════════════════ */
@@ -342,6 +348,7 @@
     const accountIdInput = document.getElementById("axi-account-id");
     const regenerateBtn = document.getElementById("axi-regenerate-id");
     const companyAccountErrEl = document.getElementById("axi-company-error"); // alias
+    
 
     // ── intl-tel-input ────────────────────────────────────
     let iti = null;
@@ -360,7 +367,7 @@
         try {
           if (countryInput)
             countryInput.value = iti.getSelectedCountryData()?.name || "";
-        } catch {}
+        } catch { }
       };
       mobileInput.addEventListener("countrychange", () => {
         mobileInput.value = "";
@@ -388,16 +395,48 @@
     );
 
     // ── Expose globally so auth.js social handler can call it ──
-    window.openCompanyDetailsModal = function () {
+    window.openCompanyDetailsModal = async function () {
+
+      let generatedAccId = "";
       ui.hideModal("signupform");
       // Pre-fill email from social session if available
       const social = _getSocialUser();
       if (social?.email && emailInput) emailInput.value = social.email;
       // Auto-generate an AXI ID placeholder
-      if (accountIdInput && !accountIdInput.value)
-        accountIdInput.value = generateAxiId(orgNameInput?.value || "");
+
+      let foundValidId = false;
+
+
+
+      for (let i = 0; i < 4; i++) {
+        generatedAccId = generateAxiId(orgNameInput?.value || "");
+
+        const response = await api.accountCheck(generatedAccId);
+        const rows = response?.["AXI Account Check"]?.rows;
+        if (response?.success === true && rows?.length === 0) {
+          if (accountIdInput && !accountIdInput.value) {
+            accountIdInput.value = generatedAccId;
+          }
+
+          foundValidId = true;
+          break;
+
+
+        }
+      }
+
       ui.showModal("axiCompanyDetailsModal");
-    };
+
+      if (!foundValidId) {
+        ui.showErr(companyAccountErrEl, "Unable generate a unique Axi Account Id. Please try regenerating");
+      }
+
+    }
+
+
+
+
+
 
     // ── Step 1: email validation → open company modal ─────
     if (emailInput) {
@@ -425,17 +464,34 @@
           return emailInput.focus();
         }
         try {
-          ui.setLoading(
-            signupModalEl,
-            "axi-signup-loader",
-            "axi-signup-loader-text",
-            true,
-            "Checking email…",
-          );
+
           const resp = await api.emailCheck(email);
-          if (_rowExists(resp))
-            throw Object.assign(new Error("DUP_EMAIL"), { code: "DUP_EMAIL" });
-          window.openCompanyDetailsModal();
+
+          // {"success":true,"AXI Email Check":{"success":true,"fields":[{"name":"emailid","datatype":"string"}],"rows":[{"emailid":"arjun.s@agile-labs.com"}]}}
+
+          if (resp?.success === true && resp?.["AXI Email Check"]) {
+            const axiEmailCheckObj = resp?.["AXI Email Check"];
+
+            if (axiEmailCheckObj?.fields?.[0]?.name === "emailid" && axiEmailCheckObj?.rows?.[0]?.emailid.toLowerCase() === email.toLowerCase()) {
+              ui.showErr(
+                signupErrEl,
+                "This email is already registered. Please log in.",
+              );
+              return;
+            } else {
+              ui.setLoading(
+                signupModalEl,
+                "axi-signup-loader",
+                "axi-signup-loader-text",
+                true,
+                "Checking email…",
+              );
+              // throw Object.assign(new Error("DUP_EMAIL"), { code: "DUP_EMAIL" });
+              window.openCompanyDetailsModal();
+
+            }
+          }
+
         } catch (err) {
           ui.setLoading(
             signupModalEl,
@@ -461,12 +517,36 @@
       if (accountIdInput)
         accountIdInput._manualEdit = accountIdInput.value.length > 0;
     });
-    regenerateBtn?.addEventListener("click", () => {
+    regenerateBtn?.addEventListener("click", async () => {
       if (accountIdInput) {
         accountIdInput._manualEdit = false;
         accountIdInput.value = generateAxiId(orgNameInput?.value.trim() || "");
+         const response = await api.accountCheck(accountIdInput?.value);
+        const rows = response?.["AXI Account Check"]?.rows;
+        const fields = response?.["AXI Account Check"]?.fields; 
+        if (response?.success === true && fields !== null > 0 && rows?.length > 0 ) {
+          ui.showErr(companyAccountErrEl, "Axi Account Id Already Exists Please regenerate a New AxiAccountId"); 
+        }
       }
     });
+
+    accountIdInput.addEventListener("blur", async (event) => {
+      const currentAccId = accountIdInput.value.trim(); 
+
+      if (!currentAccId) {
+        return; 
+      }
+
+       const response = await api.accountCheck(currentAccId);
+        const rows = response?.["AXI Account Check"]?.rows;
+        const fields = response?.["AXI Account Check"]?.fields; 
+        if (response?.success === true && fields !== null > 0 && rows?.length > 0 ) {
+          ui.showErr(companyAccountErrEl, "Axi Account Id Already Exists Please regenerate a New AxiAccountId"); 
+        }
+
+
+
+    })
 
     // ── Step 2: company details → create account ──────────
     companyForm?.addEventListener("submit", async (e) => {
@@ -639,14 +719,28 @@
       continueBtn.disabled = true;
       try {
         const resp = await api.accountCheck(accountId);
-        if (!_rowExists(resp)) {
-          ui.showErr(
-            loginErrEl,
-            "AXI Account ID not found. Please sign up first.",
-          );
-        } else {
-          showStep(2);
+        // if (!_rowExists(resp)) {
+        //   ui.showErr(
+        //     loginErrEl,
+        //     "AXI Account ID not found. Please sign up first.",
+        //   );
+        // } 
+        if (resp?.success === true && resp?.["AXI Account Check"]) {
+          const axiAccountCheckObj = resp?.["AXI Account Check"];
+
+          if (axiAccountCheckObj?.fields === null || !axiAccountCheckObj?.fields) {
+            ui.showErr(
+              loginErrEl,
+              "AXI Account ID not found. Please sign up first.",
+            );
+            return;
+          } else {
+            showStep(2);
+          }
         }
+        // else {
+        //   showStep(2);
+        // }
       } catch (err) {
         ui.showErr(loginErrEl, _friendlyError(err));
       } finally {
@@ -698,3 +792,24 @@ function getRegion() {
     })
     .catch((error) => console.error("Error:", error));
 }
+
+async function validateSocialEmail(user, isLogin){
+  try{
+    const response = await api.emailCheck(user.email); 
+    const rows = response?.["AXI Email Check"]?.rows; 
+
+    if (response?.success && rows?.length > 0) {
+      if (!isLogin) {
+        return false;  
+      }
+    }
+
+    return true; 
+  }catch(error) {
+    console.l
+
+  }
+}
+
+window.validateSocialEmail = validateSocialEmail; 
+

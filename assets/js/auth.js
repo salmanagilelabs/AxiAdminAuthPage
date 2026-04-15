@@ -150,7 +150,22 @@ window.addEventListener("load", _initSupabaseListener);
 
 // ── After any successful social auth ────────────────────────
 //    Saves the user and hands off to the signup wizard (signup.js)
-function axiHandleSocialUser(user, provider) {
+await function axiHandleSocialUser(user, provider) {
+  const validateEmail = window.validateSocialEmail(user,  isLogin)
+
+  if (!validateEmail) {
+    if (provider === "supabase-oath" || provider === "github" || linkedin_oidc) {
+      const sb = getSupabase(); 
+      await sb.auth.signOut(); 
+    }
+
+    if ((provider === "microsoft" && _msal) || provider === "google") {
+      sessionStorage.clear(); 
+
+    }
+
+    axiToast("Email Already Exists Please Login!")
+  }
   sessionStorage.setItem(
     "axi_social_user",
     JSON.stringify({ ...user, provider }),
@@ -193,3 +208,6 @@ function axiToast(msg) {
   clearTimeout(el._t);
   el._t = setTimeout(() => (el.style.display = "none"), 5500);
 }
+
+
+

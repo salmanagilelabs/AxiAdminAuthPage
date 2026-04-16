@@ -530,6 +530,24 @@
       }
     });
 
+     orgNameInput.addEventListener("blur", async (event) => {
+      const currentAccId = accountIdInput.value.trim(); 
+
+      if (!currentAccId) {
+        return; 
+      }
+
+       const response = await api.accountCheck(currentAccId);
+        const rows = response?.["AXI Account Check"]?.rows;
+        const fields = response?.["AXI Account Check"]?.fields; 
+        if (response?.success === true && fields !== null && rows?.length > 0 ) {
+          ui.showErr(companyAccountErrEl, "Axi Account Id Already Exists Please regenerate a New AxiAccountId"); 
+        }
+
+
+
+    })
+
     accountIdInput.addEventListener("blur", async (event) => {
       const currentAccId = accountIdInput.value.trim(); 
 
@@ -540,7 +558,7 @@
        const response = await api.accountCheck(currentAccId);
         const rows = response?.["AXI Account Check"]?.rows;
         const fields = response?.["AXI Account Check"]?.fields; 
-        if (response?.success === true && fields !== null > 0 && rows?.length > 0 ) {
+        if (response?.success === true && fields !== null && rows?.length > 0 ) {
           ui.showErr(companyAccountErrEl, "Axi Account Id Already Exists Please regenerate a New AxiAccountId"); 
         }
 
